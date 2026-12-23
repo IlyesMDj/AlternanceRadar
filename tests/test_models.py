@@ -84,6 +84,7 @@ def test_liste_vide_donne_none():
     ("Nanterre - 92", "nanterre"),                     # forme HelloWork
     ("75010 Paris", "paris"),                          # forme Indeed
     ("Paris (75010)", "paris"),
+    ("Grenoble (38)", "grenoble"),                     # département, Indeed
     ("Paris", "paris"),                                # forme Glassdoor
     ("Lyon 2e", "lyon"),                               # arrondissement
     ("Lyon", "lyon"),
@@ -104,6 +105,18 @@ def test_city_of_n_ampute_pas_les_villes_composees(ville):
 def test_code_postal_seul_reste_intact():
     """Sinon toutes les offres sans ville se rapprocheraient entre elles."""
     assert city_of("75010") == "75010"
+
+
+def test_normalize_equivalent_sur_les_caracteres_rares():
+    """La version rapide ne parcourt que le non-ASCII : même résultat."""
+    assert normalize("Cœur d'été — ＡＢ № 5 ﬁn C#/.NET e\u0301") == (
+        "c ur d ete ab no 5 fin c# .net e")
+
+
+def test_l_ecriture_inclusive_n_ampute_pas_un_mot_entre_parentheses():
+    """« (Stage / Alternance) » devenait « tage alternance »."""
+    assert normalize_intitule("(Stage / Alternance) Dev") == "stage alternance dev"
+    assert normalize_intitule("Chef(fe) de projet") == "chef de projet"
 
 
 # --- horodatage ----------------------------------------------------------

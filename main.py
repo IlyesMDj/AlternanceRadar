@@ -14,6 +14,7 @@ import argparse
 import logging
 import re
 import sys
+import threading
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -28,6 +29,7 @@ FENETRES = {
 }
 
 RACINE = Path(__file__).parent
+CHEMIN_BASE = RACINE / "store" / "jobs.db"
 sys.path.insert(0, str(RACINE))
 
 from collectors.linkedin_guest import LinkedInGuest  # noqa: E402
@@ -310,10 +312,10 @@ def cmd_collect(args, cfg: dict, store: Store) -> None:
                     sauver_brut(RACINE / "store" / "raw", "linkedin", job.external_id, html)
                 store.maj_description(preparer(job))
 
-    # Les offres déjà connues sont re-scorées (le config a pu changer)
-    for job in cartes.values():
-        if job.external_id in connus:
-            store.upsert(preparer(job))
+    # Déjà connues : on note qu'elles sont toujours en ligne, sans les
+    # re-noter. La carte de recherche n'a pas de description, et le score
+    # s'effondrait à chaque passage. Après un changement de config : `rescore`.
+    store.marquer_vues(j for j in cartes.values() if j.external_id in connus)
 
     client.close()
     if ecartees:
@@ -1294,8 +1296,44 @@ def cmd_canari(args, cfg: dict, store: Store) -> None:
         sys.exit(1)
 
 
+def collecter_en_parallele(sources: dict, args, cfg: dict,
+                           chemin: Path) -> list[str]:
+    """Lance chaque source dans son fil. Retourne celles qui ont échoué.
+
+    Le temps d'une collecte est de l'ATTENTE — délais entre requêtes, réseau.
+    Ces délais protègent chaque site séparément : les faire courir en même
+    temps ne sollicite aucun site davantage. Une connexion SQLite par fil, le
+    module l'exige ; le mode WAL et `busy_timeout` arbitrent les écritures.
+    """
+    echecs: list[str] = []
+    # Ouvrir la base bascule son journal en WAL, ce que `busy_timeout` ne
+    # couvre pas : deux ouvertures simultanées donnent « database is locked ».
+    ouverture = threading.Lock()
+
+    def executer(nom, fn) -> None:
+        try:
+            with ouverture:
+                store = Store(chemin)
+            try:
+                fn(argparse.Namespace(**vars(args)), cfg, store)
+            finally:
+                store.close()
+        except Exception:
+            log.exception("%s — collecte interrompue", nom)
+            echecs.append(nom)
+
+    fils = [threading.Thread(target=executer, args=(nom, fn), name=nom, daemon=True)
+            for nom, fn in sources.items()]
+    for fil in fils:
+        fil.start()
+    for fil in fils:
+        while fil.is_alive():      # attente bornée : Ctrl+C reste actif
+            fil.join(0.5)
+    return echecs
+
+
 def cmd_tout(args, cfg: dict, store: Store) -> None:
-    """Enchaîne toutes les sources sans session, puis génère le digest.
+    """Collecte toutes les sources sans session en parallèle, puis génère le digest.
 
     Les posts LinkedIn en sont exclus : ils ouvrent une fenêtre Chrome et
     demandent une session, ils se lancent à la main.
@@ -1307,20 +1345,24 @@ def cmd_tout(args, cfg: dict, store: Store) -> None:
 
     args.limite_requetes = 0
     args.max_details = 0
-    cmd_collect(args, cfg, store)
-    cmd_hellowork(args, cfg, store)
-    cmd_indeed(args, cfg, store)
-    cmd_jobteaser(args, cfg, store)
-    cmd_wttj(args, cfg, store)
-    cmd_pass(args, cfg, store)
-    cmd_adopte1dev(args, cfg, store)
-    cmd_devitjobs(args, cfg, store)
-    cmd_welovedevs(args, cfg, store)
-    cmd_glassdoor(args, cfg, store)
+    sources = {
+        "linkedin": cmd_collect, "hellowork": cmd_hellowork,
+        "indeed": cmd_indeed, "jobteaser": cmd_jobteaser, "wttj": cmd_wttj,
+        "pass": cmd_pass, "adopte1dev": cmd_adopte1dev,
+        "devitjobs": cmd_devitjobs, "welovedevs": cmd_welovedevs,
+        "glassdoor": cmd_glassdoor,
+    }
     if os.environ.get("LBA_API_KEY"):
-        cmd_lba(args, cfg, store)
+        sources["lba"] = cmd_lba
     else:
         log.warning("LBA_API_KEY absente — La Bonne Alternance ignorée")
+
+    echecs = collecter_en_parallele(sources, args, cfg, CHEMIN_BASE)
+    if echecs:
+        log.error("source(s) en échec : %s", ", ".join(echecs))
+    # Deux sources peuvent insérer la même offre au même instant : le
+    # rapprochement fait à l'insertion ne suffit plus.
+    store.recalculer_doublons()
 
     # Les posts restent OPTIONNELS et jamais actifs par défaut : ils ouvrent
     # une fenêtre Chrome et consomment le budget de requêtes LinkedIn. Dans
@@ -1991,14 +2033,15 @@ def main() -> None:
     m.set_defaults(fn=cmd_mark)
 
     args = p.parse_args()
+    threading.current_thread().name = "radar"
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
-        format="%(asctime)s  %(message)s",
+        format="%(asctime)s  %(threadName)-10s  %(message)s",
         datefmt="%H:%M:%S",
     )
 
     cfg = charger_config()
-    store = Store(RACINE / "store" / "jobs.db")
+    store = Store(CHEMIN_BASE)
     try:
         args.fn(args, cfg, store)
     finally:

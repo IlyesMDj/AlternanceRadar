@@ -6,10 +6,16 @@ quotidien pour que les offres les plus pertinentes remontent en tête.
 
 from __future__ import annotations
 
-from .classify import (niveau_detecte, rythme_compatible,
+import re
+
+from .classify import (accepte_m1, niveau_detecte, rythme_compatible,
                        rythme_detecte)
 from .models import (Job, compiler_motifs as _compiler, normalize,
                      normalize_intitule)
+
+
+# Ligne écrite par le collecteur La Bonne Alternance, seule source du code NAF.
+_SECTEUR = re.compile(r"Secteur : (.+?) \(\d{4}[A-Z]\)")
 
 
 class Scorer:
@@ -26,6 +32,10 @@ class Scorer:
         titre = bloc.get("titre", {})
         cible = titre.get("cible", {})
         hors = titre.get("hors_cible", {})
+        voisin = titre.get("voisin", {})
+        self.titre_voisin = _compiler(voisin.get("motifs", []))
+        self.poids_voisin = int(voisin.get("poids", 0))
+        self.poids_sans_rapport = int(titre.get("sans_rapport", 0))
         self.titre_cible = _compiler(cible.get("motifs", []))
         self.poids_cible = int(cible.get("poids", 0))
         self.titre_hors = _compiler(hors.get("motifs", []))
@@ -42,6 +52,8 @@ class Scorer:
                 "points": int(r["points"]),
                 "libelle": r["libelle"],
                 "regex": _compiler(r["motifs"]),
+                # Où chercher : "texte" (défaut), "titre" ou "secteur" (NAF).
+                "zone": r.get("zone", "texte"),
             }
             for r in regles
         ]
@@ -60,8 +72,12 @@ class Scorer:
                 tags.append(nom)
                 detail.append(f"+{regle['poids']} {nom}")
 
+        titre = normalize_intitule(job.title) if job.titre_est_intitule else ""
+        secteur = _SECTEUR.search(job.description or "")
+        zones = {"texte": texte, "titre": titre,
+                 "secteur": normalize(secteur[1]) if secteur else ""}
         for regle in self.bonus + self.malus:
-            if regle["regex"] and regle["regex"].search(texte):
+            if regle["regex"] and regle["regex"].search(zones[regle["zone"]]):
                 total += regle["points"]
                 signe = "+" if regle["points"] > 0 else ""
                 detail.append(f"{signe}{regle['points']} {regle['libelle']}")
@@ -73,7 +89,10 @@ class Scorer:
         # L'exclusion prime sur l'inclusion (« Chargé de projet développement »).
         # Sauté pour les posts de fil : leur première ligne n'est pas un
         # intitulé, l'exclusion se déclencherait sur des mots de contexte.
-        titre = normalize_intitule(job.title) if job.titre_est_intitule else ""
+        #
+        # Un titre qui n'est ni cible, ni voisin, ni hors cible est déclassé :
+        # laissé neutre, il gardait tous les points de sa description, et un
+        # CAP boucher sur deux ans sortait à 20.
         if self.titre_hors and self.titre_hors.search(titre):
             total += self.poids_hors
             detail.append(f"{self.poids_hors} intitulé hors cible")
@@ -81,6 +100,12 @@ class Scorer:
         elif self.titre_cible and self.titre_cible.search(titre):
             total += self.poids_cible
             detail.append(f"+{self.poids_cible} poste technique")
+        elif self.titre_voisin and self.titre_voisin.search(titre):
+            total += self.poids_voisin
+            detail.append(f"+{self.poids_voisin} métier informatique voisin")
+        elif titre and self.poids_sans_rapport:
+            total += self.poids_sans_rapport
+            detail.append(f"{self.poids_sans_rapport} intitulé sans rapport")
 
         # Gate écoles, sur le champ entreprise seul. Un CFA qui publie pour
         # recruter ses propres étudiants n'est pas un employeur — et suppose
@@ -114,7 +139,7 @@ class Scorer:
             tags.append(f"⚠ rythme {rythme}")
 
         niveau = niveau_detecte(job)
-        if niveau == "Bac+4 / M1":
+        if accepte_m1(job):
             total += 8
             detail.append("+8 niveau M1")
         if niveau:

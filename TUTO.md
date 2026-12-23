@@ -50,7 +50,7 @@ Une fois par jour, le matin :
 .\radar.ps1 tout --depuis jour
 ```
 
-Ça enchaîne LinkedIn, HelloWork et La Bonne Alternance, puis écrit `digest.html`.
+Ça lance en parallèle LinkedIn, HelloWork et La Bonne Alternance, puis écrit `digest.html`.
 Compter **20 à 35 minutes** — le programme s'impose des pauses entre chaque
 requête pour ne pas se faire bloquer. Lance-le et va faire autre chose.
 
@@ -525,7 +525,7 @@ schtasks /create /tn "AlternanceRadar" /sc daily /st 07:00 `
   /tr "powershell -File C:\Users\stageinfo\alternance-radar\run_quotidien.ps1"
 ```
 
-`run_quotidien.ps1` enchaîne LinkedIn + HelloWork + LBA + digest. Les posts en
+`run_quotidien.ps1` lance LinkedIn + HelloWork + LBA + digest. Les posts en
 sont volontairement exclus (voir §7).
 
 Pour arrêter : `schtasks /delete /tn "AlternanceRadar" /f`

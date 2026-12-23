@@ -172,6 +172,28 @@ Deux bugs ont été trouvés en les écrivant, tous deux invisibles à l'œil :
   « rythme 3/1 » sur 4 171, alors que 37 l'annoncent dans leur description.
   Le bonus et le malus des rythmes incompatibles n'avaient jamais rien fait.
 
+### Ciblage, revu en décembre 2026
+
+Relevé en lisant le haut du digest, offre par offre. Chaque cas est repris dans
+`tests/test_ciblage.py`.
+
+- **L'intitulé a quatre niveaux** au lieu de deux : cible (+20), métier
+  informatique voisin (+5), sans rapport (-25), hors cible (-35). Un titre non
+  reconnu gardait tous les points de sa description : un CAP boucher sortait
+  à 20.
+- **Les mots ambigus ne valent plus +20.** « IA », « web », « informatique » et
+  « développement » seuls faisaient remonter « Rédacteur web » et
+  « développement photovoltaïque ».
+- **Le bonus NAF (+25) exige la ligne « Secteur : … (6201Z) ».** Neuf offres
+  l'avaient sans aucun code NAF, dont un poste de vente.
+- **« senior » et « lead » se lisent dans le titre seul.** Dans le texte, ils
+  désignent l'encadrant : la pénalité frappait de vraies alternances.
+- **L'alternance citée comme expérience n'est plus un contrat** (« 5 ans
+  d'expérience, hors alternance »).
+- **Une offre LinkedIn revue n'est plus re-notée sur sa carte sans
+  description.** Betclic était ainsi tombée de 104 à 32.
+- **Une offre postulée masque ses jumelles** des autres sites.
+
 ### Le rythme, refait
 
 Le corriger a suffi à passer de 0 à 3 offres détectées. Trois, sur un critère
@@ -497,7 +519,7 @@ re-score toute la base.
 
 Planificateur de tâches Windows, tous les jours à 7 h :
 
-`run_quotidien.ps1` enchaîne les sources sans session, puis génère le digest.
+`run_quotidien.ps1` lance les sources sans session en parallèle, puis génère le digest.
 Les posts LinkedIn restent **manuels** : ils ouvrent une fenêtre Chrome, et un
 scraping du fil déclenché sans surveillance est exactement ce qu'il ne faut pas
 automatiser.

@@ -565,7 +565,7 @@ exclusions:
              #   ESIIA             5 offres — École Supérieure d'Informatique,
              #                     reconnue au nom seul, ses annonces Glassdoor
              #                     étant trop tronquées pour montrer un marqueur
-             "mewo", "groupe alternance", "esiia",
+             "mewo", "dawan", "coda", "groupe alternance", "esiia",
              "education", "educative", "educatif", "esg montpellier",
              # « galileo » tout court écartait GALILEO NETWORK, éditeur de
              # logiciels de 3-5 personnes (NAF 5829C) — même erreur que
@@ -608,12 +608,17 @@ exclusions:
                "data analyst", "data analytics", "data science", "data steward",
                "data manager", "data quality", "data governance", "dataviz",
                "ingenieur data", "ingenieur donnees", "analyste de donnees",
+               "analystes de donnees",
                "big data", "business intelligence", "bi", "analytics",
                "machine learning", "ml engineer", "mlops", "deep learning",
                "nlp engineer", "statisticien", "actuaire", "datamining"]
 
     # Ressources humaines. « Développement RH » gagnait même +20 « poste
     # technique » à cause du mot « développement ».
+    # Annonces factices en série sur Indeed : même texte, employeurs sans
+    # rapport (un photographe, un réseau IRC). Quatre dans le top 50.
+    annonces_factices:
+      motifs: ["operateur de chatbot", "verificateur de reponses"]
     rh:
       motifs: ["rh", "ressources humaines", "developpement rh", "sirh",
                "recrutement", "recruteur", "recruteuse", "talent acquisition",
@@ -725,7 +730,7 @@ scoring:
   competences:
     # Spécialité du master — pèse le plus lourd
     cloud:        {poids: 12, motifs: ["cloud", "aws", "azure", "gcp", "google cloud", "terraform", "kubernetes", "k8s", "serverless", "cloud native", "iac", "ansible", "scaleway", "openstack", "helm"]}
-    mobile:       {poids: 12, motifs: ["mobile", "flutter", "dart", "android", "ios", "react native", "kotlin", "swift", "application mobile", "jetpack compose"]}
+    mobile:       {poids: 12, motifs: ["developpement mobile", "developpeur mobile", "application mobile", "applications mobile", "app mobile", "web et mobile", "web mobile", "mobile developer", "flutter", "dart", "android", "ios", "react native", "kotlin", "swift", "jetpack compose"]}
 
     # Différenciants du CV — peu d'alternants savent faire ça
     devops_ci:    {poids: 9,  motifs: ["devops", "docker", "ci cd", "cicd", "jenkins", "gitlab ci", "github actions", "conteneur", "microservice", "observabilite", "monitoring", "sre"]}
@@ -758,11 +763,33 @@ scoring:
   titre:
     cible:
       poids: 20
-      motifs: ["developpeur", "developpeuse", "developpement", "dev", "devops", "sre",
-               "ingenieur logiciel", "software", "engineer", "programmeur", "architecte",
+      motifs: ["developpeur", "developpeuse", "developer", "dev", "devops", "devsecops",
+               "sre", "site reliability", "platform engineer", "software", "programmeur",
+               "ingenieur logiciel", "ingenieure logiciel", "ingenierie logicielle",
+               "developpement logiciel", "developpement de logiciel",
+               "developpement informatique", "developpement web", "developpement mobile",
+               "developpement application", "developpement d application",
+               "developpement de solution", "developpement d outil",
+               "developpement outil", "etude et developpement",
+               "developpement php", "developpement java", "developpement python",
                "fullstack", "full stack", "backend", "back end", "frontend", "front end",
-               "cloud", "kubernetes", "intelligence artificielle", "ia",
-               "mobile", "android", "ios", "flutter", "web", "informatique", "logiciel"]
+               "cloud", "kubernetes", "android", "ios", "flutter"]
+    # Informatique, mais pas du développement — ou mot trop ambigu pour valoir
+    # +20 : « IA », « web » et « développement » seuls faisaient remonter
+    # « Rédacteur web », « Innovation IA » et « développement photovoltaïque ».
+    voisin:
+      poids: 5
+      motifs: ["informatique", "informaticien", "informaticienne", "logiciel", "web",
+               "mobile", "ia", "ai", "intelligence artificielle", "developpement",
+               "development", "engineer", "architecte", "it", "si",
+               "systeme d information", "systemes d information",
+               "cybersecurite", "cyber", "security", "securite des si", "soc", "reseau", "reseaux",
+               "administrateur systeme", "ingenieur systeme", "systemes reseaux",
+               "infrastructure", "observabilite", "qa", "testeur",
+               "test automatise", "tests automatise", "tests de performance",
+               "support applicatif", "microsoft 365", "data tech"]
+    # Ni cible, ni voisin, ni hors cible : boucher, caviste, monteur fraiseur…
+    sans_rapport: -25
     hors_cible:
       poids: -35
       motifs: ["charge de", "chargee de", "assistant", "assistante", "conseiller",
@@ -775,7 +802,17 @@ scoring:
                # « Développeur foncier » / « développeur immobilier » : le mot
                # existe hors informatique, et le gate ci-dessus le prendrait
                # pour un poste technique.
-               "foncier", "fonciere", "immobilier", "immobiliere"]
+               "foncier", "fonciere", "immobilier", "immobiliere",
+               "developpement durable", "developpement commercial",
+               "business developpement", "business development",
+               "developpement marche", "photovoltaique", "materiaux",
+               "sales", "acheteur", "acheteuse", "purchasing",
+               "category manager", "chef de produit", "chef de secteur",
+               "chef projet", "chef.fe de projet", "cheffe de projet",
+               "charge projet", "charge.e de", "charge d", "chargee d", "delegue",
+               "pmo", "pricing", "recruiter", "redacteur", "redactrice",
+               "webdesigner", "motion designer", "videaste",
+               "directeur artistique", "auditeur", "hse", "qhse", "rse"]
 
   # Le gate écoles vivait ici en malus (-45) : les offres restaient visibles,
   # simplement plus bas. Il est devenu une exclusion franche, dans
@@ -785,14 +822,17 @@ scoring:
     # Le MSc dure 2 ans : un contrat de 2 ans couvre tout le cursus, c'est
     # exactement ce que cherchent les entreprises qui recrutent en alternance.
     - {points: 10, motifs: ["2 ans", "24 mois", "sur 2 ans", "deux ans"],           libelle: "contrat 2 ans (MSc complet)"}
-    - {points: 8,  motifs: ["bac+4", "bac +4", "m1", "master 1", "1ere annee de master", "preparant un bac+5", "cycle master"], libelle: "niveau M1 / Bac+4"}
+    # Le niveau M1 (+8) est compté dans `core/score.py`. La règle qui le
+    # doublait ici donnait +16 à 96 offres pour une seule information.
     - {points: 6,  motifs: ["teletravail", "remote", "hybride", "full remote"],     libelle: "télétravail"}
     - {points: 6,  motifs: ["r d", "recherche et developpement", "innovation"],     libelle: "R&D"}
     - {points: 5,  motifs: ["septembre 2026", "rentree 2026", "09 2026", "sept 2026"], libelle: "démarrage sept. 2026"}
     # Code NAF de l'entreprise (fourni par La Bonne Alternance). Pour une
     # entreprise du marché caché, qui n'a aucune description de poste, c'est
     # le SEUL signal disponible sur son métier réel — d'où le poids élevé.
-    - {points: 25, motifs: ["programmation informatique", "edition de logiciels",
+    # `zone: secteur` : lu sur la ligne « Secteur : … (6201Z) » seulement.
+    - {points: 25, zone: secteur,
+                   motifs: ["programmation informatique", "edition de logiciels",
                             "conseil en systemes et logiciels", "tierce maintenance",
                             "gestion d installations informatiques",
                             "autres activites informatiques", "traitement de donnees",
@@ -804,7 +844,10 @@ scoring:
     # ATTENTION : « Bac+5 » seul veut souvent dire « PRÉPARANT un Bac+5 »,
     # ce qui correspond au profil. On ne pénalise que le diplôme déjà obtenu.
     - {points: -25, motifs: ["bac+5 valide", "bac+5 obtenu", "m2 uniquement", "diplome bac+5 requis", "deja diplome"], libelle: "Bac+5 déjà validé exigé"}
-    - {points: -20, motifs: ["3 ans d experience", "5 ans d experience", "experience confirmee", "senior", "profil confirme", "lead"], libelle: "expérience senior"}
+    # « senior » et « lead » se lisent dans l'INTITULÉ seul : dans le texte,
+    # ils désignent l'encadrant (« aux côtés du lead dev ») ou des prospects.
+    - {points: -20, zone: titre, motifs: ["senior", "lead", "confirme", "confirmee"], libelle: "expérience senior"}
+    - {points: -20, motifs: ["3 ans d experience", "5 ans d experience", "experience confirmee", "profil confirme"], libelle: "expérience senior"}
     # SUPPRIMÉ — un malus « hors cible métier » portant sur tout le texte
     # ("commercial", "marketing", "vente", "recrutement", "comptabilite").
     # Il était à la fois redondant et nuisible : ces mots figurent déjà dans

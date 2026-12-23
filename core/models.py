@@ -11,8 +11,15 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from functools import lru_cache
+
+_NON_ASCII = re.compile(r"[^\x00-\x7f]+")
+_PONCTUATION = re.compile(r"[^a-z0-9+#.]+")
 
 
+# Le cache est petit à dessein : une même offre fait normaliser le même texte
+# cinq ou six fois de suite (alternance, score, rythme, niveau, exclusions).
+@lru_cache(maxsize=32)
 def normalize(text: str) -> str:
     """Minuscules, sans accents, sans ponctuation.
 
@@ -21,13 +28,16 @@ def normalize(text: str) -> str:
     vus comme identiques.
     """
     text = unicodedata.normalize("NFKD", text or "")
-    text = "".join(c for c in text if not unicodedata.combining(c))
-    return re.sub(r"[^a-z0-9+#.]+", " ", text.lower()).strip()
+    # Seul le non-ASCII peut porter un accent : parcourir les descriptions
+    # caractère par caractère prenait 70 % du temps d'un `rescore`.
+    text = _NON_ASCII.sub(
+        lambda m: "".join(c for c in m[0] if not unicodedata.combining(c)), text)
+    return _PONCTUATION.sub(" ", text.lower()).strip()
 
 
 # Formes inclusives : « Chargé(e) », « Développeur(se) », « Apprenti·e ».
 _SUFFIXES_INCLUSIFS = ("e", "s", "se", "ses", "trice", "trices", "euse",
-                       "euses", "ne", "nes", "ive", "ives", "ère", "ere")
+                       "euses", "ne", "nes", "ive", "ives", "ère", "ere", "fe", "fes")
 
 # TRIÉS DU PLUS LONG AU PLUS COURT, et ça n'est pas cosmétique : l'alternance
 # de `re` rend le PREMIER motif qui matche, jamais le plus long. Dans l'ordre
@@ -43,7 +53,8 @@ _SUFFIXES_INCLUSIFS = ("e", "s", "se", "ses", "trice", "trices", "euse",
 # Ajouter un suffixe ici se fait dans le tuple ci-dessus, jamais dans le
 # motif : le tri est ce qui garantit la correction.
 _INCLUSIF = re.compile(
-    r"[(·•](?:%s)\)?" % "|".join(sorted(_SUFFIXES_INCLUSIFS,
+    # Rien de collé derrière, sinon « (Stage » perdait son « S ».
+    r"[(·•](?:%s)(?:\)|(?!\w))" % "|".join(sorted(_SUFFIXES_INCLUSIFS,
                                         key=len, reverse=True)),
     re.IGNORECASE)
 
@@ -142,6 +153,7 @@ def city_of(location: str) -> str:
     tete = re.split(r"[,;]| - ", location or "")[0].strip()
     tete = re.sub(r"^\d{5}\s+(?=\S)", "", tete)          # « 75010 Paris »
     tete = re.sub(r"\s+\(?\d{5}\)?$", "", tete)          # « Paris (75010) »
+    tete = re.sub(r"\s+\((?:\d{2,3}|2[AB])\)$", "", tete)  # « Grenoble (38) »
     tete = re.sub(r"\s+\d+\s*(?:er|eme|ème|e)?$", "", tete, flags=re.I)
     return normalize(tete)
 

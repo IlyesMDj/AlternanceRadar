@@ -14,20 +14,8 @@ $env:PYTHONIOENCODING = "utf-8"
 
 Write-Output "=== $(Get-Date -Format 'yyyy-MM-dd HH:mm') — collecte quotidienne ==="
 
-& $py $app collect
-& $py $app hellowork
-& $py $app indeed
-& $py $app jobteaser
-& $py $app wttj
-& $py $app pass
-& $py $app adopte1dev
-& $py $app devitjobs
-& $py $app welovedevs
-& $py $app glassdoor
-
-# LBA n'a de sens que si la clé est disponible (persistée via setx).
-if ($env:LBA_API_KEY) { & $py $app lba }
-else { Write-Output "LBA_API_KEY absente — La Bonne Alternance ignorée" }
+# Toutes les sources en parallèle. LBA est ignorée si LBA_API_KEY est absente.
+& $py $app tout
 
 & $py $app report --score-min 20
 
