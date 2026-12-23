@@ -193,6 +193,10 @@ Relevé en lisant le haut du digest, offre par offre. Chaque cas est repris dans
 - **Une offre LinkedIn revue n'est plus re-notée sur sa carte sans
   description.** Betclic était ainsi tombée de 104 à 32.
 - **Une offre postulée masque ses jumelles** des autres sites.
+- **Empreinte TLS passée de `chrome124` à `chrome150`.** Indeed refusait
+  l'ancienne : 3 requêtes sur 3 en 403, contre 0 sur 3 avec la nouvelle.
+- **Les fiches LinkedIn hors alternance ne sont plus ouvertes.** Elles étaient
+  demandées une par une, puis écartées.
 
 ### Le rythme, refait
 

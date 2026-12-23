@@ -58,3 +58,35 @@ def test_les_ecritures_concurrentes_ne_se_perdent_pas(tmp_path):
     store = Store(chemin)
     assert store.stats()["total"] == 500
     store.close()
+
+
+def test_linkedin_n_ouvre_pas_les_fiches_hors_alternance(tmp_path, monkeypatch):
+    """Des fiches demandées 3 s chacune, pour être écartées juste après."""
+    ouvertes = []
+
+    class Faux:
+        requetes = 0
+
+        def __init__(self, **kw): pass
+
+        def rechercher(self, *a, **kw):
+            return [Job(source="linkedin", external_id=str(i), title=t,
+                        company="Orange", location="Paris", url="")
+                    for i, t in enumerate(("Alternance Développeur",
+                                           "Ingénieur DevOps Confirmé"))]
+
+        def detail(self, job):
+            ouvertes.append(job.title)
+            job.description = "Python " * 50
+            return job, None
+
+        def close(self): pass
+
+    monkeypatch.setattr(main, "LinkedInGuest", Faux)
+    store = Store(tmp_path / "t.db")
+    cfg = {"recherche": {"mots_cles": ["x"], "lieux": ["France"]}}
+    main.cmd_collect(argparse.Namespace(limite_requetes=0, max_details=0),
+                     cfg, store)
+    assert ouvertes == ["Alternance Développeur"]
+    assert store.stats()["total"] == 1
+    store.close()

@@ -266,6 +266,11 @@ def cmd_collect(args, cfg: dict, store: Store) -> None:
     # autant avoir traité les plus prometteuses d'abord.
     for job in nouveaux:
         preparer(job)
+    # Le tri sur l'alternance se fait AVANT d'ouvrir les fiches : elles
+    # coûtent 3 s chacune, et 0,2 % seulement changent le verdict du titre.
+    ecartees = len(nouveaux)
+    nouveaux = [j for j in nouveaux if garder(j, "linkedin", cfg)]
+    ecartees -= len(nouveaux)
     nouveaux.sort(key=lambda j: j.score, reverse=True)
 
     plafond_total = args.max_details or r.get("max_details_par_run", 250)
@@ -284,7 +289,7 @@ def cmd_collect(args, cfg: dict, store: Store) -> None:
     # description, 8 seulement (0,2 %) devaient leur détection à cette
     # description plutôt qu'à leur intitulé, toutes à score faible. Écarter
     # sur le seul intitulé ne perd donc presque rien.
-    retenues = ecartees = 0
+    retenues = 0
     for i, job in enumerate(nouveaux, 1):
         if i <= plafond:
             job, html = client.detail(job)
