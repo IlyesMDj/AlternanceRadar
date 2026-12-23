@@ -565,7 +565,7 @@ exclusions:
              #   ESIIA             5 offres — École Supérieure d'Informatique,
              #                     reconnue au nom seul, ses annonces Glassdoor
              #                     étant trop tronquées pour montrer un marqueur
-             "mewo", "dawan", "coda", "groupe alternance", "esiia",
+             "mewo", "dawan", "coda", "ef2c", "academie de renforcement", "groupe alternance", "esiia",
              "education", "educative", "educatif", "esg montpellier",
              # « galileo » tout court écartait GALILEO NETWORK, éditeur de
              # logiciels de 3-5 personnes (NAF 5829C) — même erreur que
@@ -596,6 +596,15 @@ exclusions:
                "raytheon", "northrop", "general dynamics", "dassault aviation",
                "gendarmerie", "ministere des armees", "armee de terre",
                "armee de l air", "marine nationale", "legion etrangere"]
+
+  # Pays écartés — testés sur le LIEU seul. JobTeaser et Indeed renvoient
+  # quelques offres étrangères. Monaco reste admis, à dessein.
+  pays: ["england", "scotland", "wales", "northern ireland", "united kingdom",
+         "royaume uni", "angleterre", "ireland", "irlande", "belgique",
+         "belgium", "suisse", "switzerland", "luxembourg", "allemagne",
+         "germany", "espagne", "spain", "italie", "italy", "portugal",
+         "pays bas", "netherlands", "canada", "maroc", "morocco", "tunisie",
+         "etats unis", "united states"]
 
   # Métiers écartés — testés sur l'INTITULÉ SEUL.
   # « Data Engineer » ou « Data Scientist » en titre : c'est le poste, on jette.

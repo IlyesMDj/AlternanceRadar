@@ -32,6 +32,7 @@ RACINE = Path(__file__).parent
 CHEMIN_BASE = RACINE / "store" / "jobs.db"
 sys.path.insert(0, str(RACINE))
 
+from collectors.http import Blocage  # noqa: E402
 from collectors.linkedin_guest import LinkedInGuest  # noqa: E402
 from core.classify import annotate  # noqa: E402
 from core.contacts import extraire_emails  # noqa: E402
@@ -237,10 +238,17 @@ def cmd_collect(args, cfg: dict, store: Store) -> None:
 
     # 1. Collecte des cartes (titre/entreprise/lieu, pas encore la description)
     cartes: dict[str, Job] = {}
+    # Source bloquée : plus aucune requête, mais on enregistre l'acquis.
+    # Les fiches manquantes reviennent par le rattrapage du run suivant.
+    bloque = False
     for i, (kw, lieu, remote) in enumerate(plan, 1):
         etiquette = f"{kw} @ {lieu}{' [remote]' if remote else ''}"
         try:
             lot = client.rechercher(kw, lieu, fenetre_heures=fenetre, remote=remote)
+        except Blocage as e:
+            log.error("[%d/%d] %s", i, len(plan), e)
+            bloque = True
+            break
         except Exception as e:  # une requête qui casse ne doit pas tuer le run
             log.error("[%d/%d] %s — échec : %s", i, len(plan), etiquette, e)
             continue
@@ -291,8 +299,12 @@ def cmd_collect(args, cfg: dict, store: Store) -> None:
     # sur le seul intitulé ne perd donc presque rien.
     retenues = 0
     for i, job in enumerate(nouveaux, 1):
-        if i <= plafond:
-            job, html = client.detail(job)
+        if i <= plafond and not bloque:
+            try:
+                job, html = client.detail(job)
+            except Blocage as e:
+                log.error("%s", e)
+                bloque, html = True, None
             if html:
                 sauver_brut(RACINE / "store" / "raw", "linkedin", job.external_id, html)
         preparer(job)
@@ -307,12 +319,16 @@ def cmd_collect(args, cfg: dict, store: Store) -> None:
     # 4. Rattrapage des offres restées sans description. Le budget est
     #    RÉSERVÉ (voir `budgets`) : sans réserve, un run chargé le mangeait
     #    entièrement et le backlog ne se résorbait jamais.
-    if budget_backlog > 0:
+    if budget_backlog > 0 and not bloque:
         backlog = store.sans_description("linkedin", budget_backlog)
         if backlog:
             log.info("rattrapage : %d fiches en attente de description", len(backlog))
             for job in backlog:
-                job, html = client.detail(job)
+                try:
+                    job, html = client.detail(job)
+                except Blocage as e:
+                    log.error("%s", e)
+                    break
                 if html:
                     sauver_brut(RACINE / "store" / "raw", "linkedin", job.external_id, html)
                 store.maj_description(preparer(job))
@@ -342,9 +358,16 @@ def cmd_hellowork(args, cfg: dict, store: Store) -> None:
 
     client = HelloWork(delai=h.get("delai", 2.5), pages_max=h.get("pages_max", 6))
     cartes: dict[str, Job] = {}
+    # Source bloquée : plus aucune requête, mais on enregistre l'acquis.
+    # Les fiches manquantes reviennent par le rattrapage du run suivant.
+    bloque = False
     for kw in h.get("mots_cles", []):
         try:
             lot = client.rechercher(kw, age_max_jours=age_max)
+        except Blocage as e:
+            log.error("%s", e)
+            bloque = True
+            break
         except Exception as e:
             log.error("« %s » — échec : %s", kw, e)
             continue
@@ -365,8 +388,12 @@ def cmd_hellowork(args, cfg: dict, store: Store) -> None:
 
     retenues = 0
     for i, job in enumerate(nouveaux, 1):
-        if i <= plafond:
-            job, html = client.detail(job)
+        if i <= plafond and not bloque:
+            try:
+                job, html = client.detail(job)
+            except Blocage as e:
+                log.error("%s", e)
+                bloque, html = True, None
             if html:
                 sauver_brut(RACINE / "store" / "raw", "hellowork", job.external_id, html)
         preparer(job)
@@ -376,9 +403,13 @@ def cmd_hellowork(args, cfg: dict, store: Store) -> None:
     # Rattrapage identique à LinkedIn, réserve comprise.
     _, budget_backlog = budgets(plafond_total, len(nouveaux),
                                 h.get("part_backlog", 0.25))
-    if budget_backlog > 0:
+    if budget_backlog > 0 and not bloque:
         for job in store.sans_description("hellowork", budget_backlog):
-            job, html = client.detail(job)
+            try:
+                job, html = client.detail(job)
+            except Blocage as e:
+                log.error("%s", e)
+                break
             if html:
                 sauver_brut(RACINE / "store" / "raw", "hellowork", job.external_id, html)
             store.maj_description(preparer(job))

@@ -197,6 +197,13 @@ Relevé en lisant le haut du digest, offre par offre. Chaque cas est repris dans
   l'ancienne : 3 requêtes sur 3 en 403, contre 0 sur 3 avec la nouvelle.
 - **Les fiches LinkedIn hors alternance ne sont plus ouvertes.** Elles étaient
   demandées une par une, puis écartées.
+- **LinkedIn et HelloWork s'arrêtent vraiment après 4 refus consécutifs.** Le
+  disjoncteur sautait, mais la boucle passait à la recherche suivante. Les
+  offres déjà trouvées sont enregistrées, sans description au besoin.
+  Contrepartie : le 23/12, LinkedIn se serait arrêté à la 13e recherche sur
+  80, avec 828 offres vues au lieu de 2 681.
+- **Offres à l'étranger exclues** sur le lieu (`exclusions.pays`), et stages
+  dont le titre parle d'« apprentissage » au sens de machine learning.
 
 ### Le rythme, refait
 

@@ -174,3 +174,51 @@ def test_une_vraie_alternance_reste_reconnue(texte):
 ])
 def test_annonces_factices_et_formations_exclues(titre, company):
     assert EXCLUSIONS.motif(_job(titre, company=company))
+
+
+# --- fuites relevées dans la collecte du 23/12/2026 ----------------------
+
+@pytest.mark.parametrize("titre", [
+    "Offre de stage (6 mois) : Développeur·se data et algorithmes "
+    "d’apprentissage adaptatif (EdTech)",
+    "STAGE - Ingénieur.e Recherche - Apprentissage de représentations pour "
+    "la géométrie des réseaux vasculaires (F/H)",
+    "STAGE - Reconstruction par apprentissage IA d une programmation (F/H)",
+])
+def test_apprentissage_au_sens_apprendre_ne_sauve_pas_un_stage(titre):
+    assert EXCLUSIONS.motif(_job(titre)) == "stage (sans alternance)"
+
+
+@pytest.mark.parametrize("titre", [
+    "Stage / Apprentissage - Développeur Python",
+    "Développeur Python en apprentissage ou stage",
+    "Stage/Alternance - Développement Fullstack Angular",
+])
+def test_stage_ou_alternance_au_choix_reste_visible(titre):
+    assert EXCLUSIONS.motif(_job(titre)) == ""
+
+
+@pytest.mark.parametrize("lieu", ["England", "Cambridge, England",
+                                  "Edinburgh, Scotland", "Swansea, Wales",
+                                  "Canada", "Luxembourg"])
+def test_une_offre_a_l_etranger_est_exclue(lieu):
+    job = _job("Software Engineer Apprentice")
+    job.location = lieu
+    assert EXCLUSIONS.motif(job) == "hors de France"
+
+
+@pytest.mark.parametrize("lieu", ["", "Paris", "98000 Monaco",
+                                  "Lille - 59", "Vélizy-Villacoublay (78)"])
+def test_une_offre_en_france_ou_sans_lieu_reste_visible(lieu):
+    job = _job("Alternance Développeur")
+    job.location = lieu
+    assert EXCLUSIONS.motif(job) == ""
+
+
+@pytest.mark.parametrize("company, attendu", [
+    ("Academie de Renforcement des Competences et du Savoir", "ecoles"),
+    ("Ef2c", "ecoles"),
+    ("Rectorat de L'academie de Lille", ""),
+])
+def test_un_cfa_est_exclu_mais_pas_un_rectorat(company, attendu):
+    assert EXCLUSIONS.motif(_job("Développeur Web H/F", company=company)) == attendu

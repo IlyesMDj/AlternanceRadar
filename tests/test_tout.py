@@ -3,6 +3,9 @@
 import argparse
 import threading
 
+import pytest
+
+from collectors.http import Blocage
 from core.models import Job
 from core.store import Store
 import main
@@ -89,4 +92,52 @@ def test_linkedin_n_ouvre_pas_les_fiches_hors_alternance(tmp_path, monkeypatch):
                      cfg, store)
     assert ouvertes == ["Alternance Développeur"]
     assert store.stats()["total"] == 1
+    store.close()
+
+
+def _client_bloque(source, bloque_a, appels):
+    """Client dont la source refuse tout à partir d'une étape donnée."""
+    class Faux:
+        requetes = 0
+
+        def __init__(self, **kw): pass
+
+        def rechercher(self, mot, *a, **kw):
+            appels.append(mot)
+            if bloque_a == "recherche" and len(appels) == 2:
+                raise Blocage("refus")
+            return [Job(source=source, external_id=f"{mot}{i}",
+                        title=f"Alternance Développeur {mot}{i}",
+                        company="Orange", location="Paris", url="",
+                        contract_type="Alternance") for i in range(3)]
+
+        def detail(self, job):
+            appels.append("fiche")
+            if bloque_a == "fiche":
+                raise Blocage("refus")
+            return job, None
+
+        def close(self): pass
+
+    return Faux
+
+
+@pytest.mark.parametrize("bloque_a, appels_attendus, en_base", [
+    ("recherche", ["a", "b"], 3),
+    ("fiche", ["a", "b", "c", "fiche"], 9),
+])
+@pytest.mark.parametrize("source", ["linkedin", "hellowork"])
+def test_un_blocage_arrete_la_source_et_garde_l_acquis(
+        tmp_path, monkeypatch, source, bloque_a, appels_attendus, en_base):
+    appels = []
+    faux = _client_bloque(source, bloque_a, appels)
+    monkeypatch.setattr(main, "LinkedInGuest", faux)
+    monkeypatch.setattr("collectors.hellowork.HelloWork", faux)
+    cfg = {"recherche": {"mots_cles": ["a", "b", "c"], "lieux": ["France"]},
+           "hellowork": {"mots_cles": ["a", "b", "c"]}}
+    store = Store(tmp_path / "t.db")
+    commande = main.cmd_collect if source == "linkedin" else main.cmd_hellowork
+    commande(argparse.Namespace(limite_requetes=0, max_details=0), cfg, store)
+    assert appels == appels_attendus
+    assert store.stats()["total"] == en_base
     store.close()
