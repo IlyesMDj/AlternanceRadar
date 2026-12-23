@@ -73,6 +73,16 @@ def test_set_status_accepte_les_statuts_connus(store):
         assert store.set_status("test:1", statut) is True
 
 
+def test_revoir_une_offre_ne_touche_pas_a_son_score(store):
+    """La recherche LinkedIn ne rend qu'une carte sans description : re-noter
+    l'offre dessus faisait tomber Betclic de 104 à 32."""
+    store.upsert(_job(description="Kotlin, AWS", score=104))
+    store.db.execute("UPDATE jobs SET last_seen = '2000-01-01'")
+    store.marquer_vues([_job(score=20)])
+    ligne = store.db.execute("SELECT score, last_seen FROM jobs").fetchone()
+    assert ligne["score"] == 104 and ligne["last_seen"] > "2000-01-01"
+
+
 # --- dédoublonnage -------------------------------------------------------
 
 def test_doublon_inter_sources_marque(store):
@@ -88,6 +98,28 @@ def test_doublon_inter_sources_marque(store):
     retenues = store.db.execute(
         "SELECT COUNT(*) n FROM jobs WHERE duplicate_of IS NULL").fetchone()["n"]
     assert retenues == 1
+
+
+def test_une_offre_deja_postulee_masque_sa_jumelle(store):
+    """CORYS : postulée via LinkedIn, elle revenait « nouvelle » via Indeed."""
+    store.upsert(_job(source="indeed", uid_ext="a"))
+    store.upsert(_job(source="linkedin", uid_ext="b"))
+    store.set_status("linkedin:b", "applied")
+    store.recalculer_doublons()
+    assert [r["uid"] for r in store.selection()] == ["linkedin:b"]
+
+
+def test_deux_candidatures_jumelles_restent_au_suivi(store):
+    for source in ("indeed", "linkedin"):
+        store.upsert(_job(source=source, uid_ext="a"))
+        store.set_status(f"{source}:a", "applied")
+    store.recalculer_doublons()
+    assert len(store.selection(statut="applied")) == 2
+
+
+def test_le_marche_cache_n_a_pas_d_intitule_apres_relecture(store):
+    store.upsert(_job(source="lba_entreprise"))
+    assert store.tous()[0].titre_est_intitule is False
 
 
 def test_deux_offres_distinctes_ne_sont_pas_dedoublonnees(store):

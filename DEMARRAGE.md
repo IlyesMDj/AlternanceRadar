@@ -68,7 +68,7 @@ les mêmes risques.
 .\radar.ps1 tout --depuis jour
 ```
 
-Enchaîne LinkedIn, HelloWork, Indeed, JobTeaser, Welcome to the Jungle,
+Lance en parallèle LinkedIn, HelloWork, Indeed, JobTeaser, Welcome to the Jungle,
 PASS, adopte1dev, DevITjobs, WeLoveDevs, Glassdoor, La Bonne Alternance,
 puis génère le digest. Aucune session, aucune fenêtre : c'est la seule
 famille qu'on peut mettre dans une tâche planifiée.
@@ -146,7 +146,7 @@ schtasks /create /tn "AlternanceRadar" /sc daily /st 07:00 `
   /tr "powershell -File C:\Users\stageinfo\alternance-radar\run_quotidien.ps1"
 ```
 
-`run_quotidien.ps1` n'enchaîne que la famille A — sans session, sans
+`run_quotidien.ps1` ne lance que la famille A — sans session, sans
 fenêtre. Les familles B et C en sont volontairement exclues.
 
 Pour arrêter : `schtasks /delete /tn "AlternanceRadar" /f`

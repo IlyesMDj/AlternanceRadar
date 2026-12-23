@@ -28,6 +28,17 @@ _FAUX_AMIS = re.compile(
     r"supervis\w*|non supervis\w*|par renforcement|par transfert)"
 )
 
+# L'alternance citée comme EXPÉRIENCE, pas comme contrat : « 5 ans d'expérience
+# hors alternance », « première expérience (stage, alternance ou CDI) ». 24 CDI
+# de DevITjobs passaient par là, dont des postes de Tech Lead. Seuls des mots
+# de liaison sont admis entre « expérience » et « alternance » : « première
+# expérience appréciée, poste en alternance » reste une alternance.
+_EXPERIENCE = re.compile(
+    r"\bhors (?:(?:stages?|et|ou) )*alternances?\b"
+    r"|\bexperience (?:(?:reussie|professionnelle|en|d|un|une|stages?|ou|et|cdd"
+    r"|projet) )*alternances?\b"
+    r"|\balternances? (?:comprise|incluse?)s?\b")
+
 # Rythmes d'alternance, pour affichage et pour le scoring.
 #
 # Trois propriétés, chacune payée par un cas réel de la base :
@@ -115,7 +126,8 @@ def est_alternance(job: Job) -> bool:
         return True
 
     accroche = normalize(job.description or "")[:ACCROCHE]
-    return bool(_MARQUEURS.search(_FAUX_AMIS.sub(" ", f" {accroche} ")))
+    accroche = _EXPERIENCE.sub(" ", _FAUX_AMIS.sub(" ", f" {accroche} "))
+    return bool(_MARQUEURS.search(accroche))
 
 
 def _rythmes_annonces(texte: str) -> list[tuple[str, str]]:
@@ -177,6 +189,16 @@ def niveau_detecte(job: Job) -> str | None:
         if re.search(motif, texte):
             return libelle
     return None
+
+
+# Distinct de `niveau_detecte`, qui rend le niveau le PLUS HAUT cité : une offre
+# « Bac+4 à Bac+5 » accepte un M1 tout en s'affichant Bac+5.
+_ACCEPTE_M1 = re.compile(r"\b(?:bac ?\+ ?4|m1|master 1|1ere annee de master"
+                         r"|preparant un bac ?\+ ?5|cycle master)\b")
+
+
+def accepte_m1(job: Job) -> bool:
+    return bool(_ACCEPTE_M1.search(job.haystack))
 
 
 def annotate(job: Job) -> Job:

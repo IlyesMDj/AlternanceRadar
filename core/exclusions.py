@@ -59,8 +59,13 @@ ENTETE = 1500
 # 33 offres sont dans ce cas, ce sont de vraies doubles opportunités.
 _STAGE = re.compile(r"\b(?:stage|stagiaire|internship|intern)s?\b")
 _ALTERNANCE = re.compile(
-    r"\b(?:alternance|alternant\w*|apprentissage|apprenti\w*"
-    r"|contrat pro\w*|professionnalisation|work.study|apprenticeship)\b")
+    r"\b(?:alternance|alternant\w*|apprenti(?!ssage)\w*"
+    r"|contrat pro\w*|professionnalisation|work.study|apprenticeship"
+    # « apprentissage » seul désigne aussi le machine learning (« Stage -
+    # Reconstruction par apprentissage IA ») : il doit toucher « stage ».
+    r"|contrat d apprentissage"
+    r"|stages? (?:(?:ou|et|en) )*apprentissage"
+    r"|apprentissage (?:(?:ou|et|en) )*stages?)\b")
 
 # Déclaration EXPLICITE d'un type de contrat. Volontairement exigeante : le
 # simple mot « CDI » dans une description ne prouve rien — « possibilité de CDI
@@ -89,6 +94,8 @@ class Exclusions:
         }
         # Préfixes NAF : « 64 » couvre tout 64.xx (services financiers).
         self.naf = tuple(str(c) for c in (bloc.get("naf_exclus") or []))
+        # Pays écartés, testés sur le lieu seul.
+        self.pays = compiler_motifs(bloc.get("pays") or [])
         # Métiers écartés, testés sur l'intitulé seul.
         self.metiers = {
             nom: compiler_motifs(regle.get("motifs", []))
@@ -109,7 +116,7 @@ class Exclusions:
         # mais qui ne doivent pas à elles seules réveiller un filtre qu'aucune
         # configuration n'a demandé. Sans config, on n'exclut rien.
         self.actif = bool(self.secteurs or self.naf or self.metiers
-                          or self.contrats or self.ecole_dit)
+                          or self.contrats or self.ecole_dit or self.pays)
 
     def motif(self, job: Job) -> str:
         """Motif d'exclusion, ou chaîne vide si l'offre est conservée."""
@@ -129,6 +136,9 @@ class Exclusions:
             for nom, regex in self.secteurs.items():
                 if regex and regex.search(entreprise):
                     return nom
+
+        if self.pays and self.pays.search(normalize(job.location)):
+            return "hors de France"
 
         # Courtage scolaire. Lu sur l'EN-TÊTE seulement : la présentation de
         # l'école ouvre toujours l'annonce, alors que le bas de page charrie

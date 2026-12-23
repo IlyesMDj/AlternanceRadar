@@ -172,6 +172,39 @@ Deux bugs ont été trouvés en les écrivant, tous deux invisibles à l'œil :
   « rythme 3/1 » sur 4 171, alors que 37 l'annoncent dans leur description.
   Le bonus et le malus des rythmes incompatibles n'avaient jamais rien fait.
 
+### Ciblage, revu en décembre 2026
+
+Relevé en lisant le haut du digest, offre par offre. Chaque cas est repris dans
+`tests/test_ciblage.py`.
+
+- **L'intitulé a quatre niveaux** au lieu de deux : cible (+20), métier
+  informatique voisin (+5), sans rapport (-25), hors cible (-35). Un titre non
+  reconnu gardait tous les points de sa description : un CAP boucher sortait
+  à 20.
+- **Les mots ambigus ne valent plus +20.** « IA », « web », « informatique » et
+  « développement » seuls faisaient remonter « Rédacteur web » et
+  « développement photovoltaïque ».
+- **Le bonus NAF (+25) exige la ligne « Secteur : … (6201Z) ».** Neuf offres
+  l'avaient sans aucun code NAF, dont un poste de vente.
+- **« senior » et « lead » se lisent dans le titre seul.** Dans le texte, ils
+  désignent l'encadrant : la pénalité frappait de vraies alternances.
+- **L'alternance citée comme expérience n'est plus un contrat** (« 5 ans
+  d'expérience, hors alternance »).
+- **Une offre LinkedIn revue n'est plus re-notée sur sa carte sans
+  description.** Betclic était ainsi tombée de 104 à 32.
+- **Une offre postulée masque ses jumelles** des autres sites.
+- **Empreinte TLS passée de `chrome124` à `chrome150`.** Indeed refusait
+  l'ancienne : 3 requêtes sur 3 en 403, contre 0 sur 3 avec la nouvelle.
+- **Les fiches LinkedIn hors alternance ne sont plus ouvertes.** Elles étaient
+  demandées une par une, puis écartées.
+- **LinkedIn et HelloWork s'arrêtent vraiment après 4 refus consécutifs.** Le
+  disjoncteur sautait, mais la boucle passait à la recherche suivante. Les
+  offres déjà trouvées sont enregistrées, sans description au besoin.
+  Contrepartie : le 23/12, LinkedIn se serait arrêté à la 13e recherche sur
+  80, avec 828 offres vues au lieu de 2 681.
+- **Offres à l'étranger exclues** sur le lieu (`exclusions.pays`), et stages
+  dont le titre parle d'« apprentissage » au sens de machine learning.
+
 ### Le rythme, refait
 
 Le corriger a suffi à passer de 0 à 3 offres détectées. Trois, sur un critère
@@ -497,7 +530,7 @@ re-score toute la base.
 
 Planificateur de tâches Windows, tous les jours à 7 h :
 
-`run_quotidien.ps1` enchaîne les sources sans session, puis génère le digest.
+`run_quotidien.ps1` lance les sources sans session en parallèle, puis génère le digest.
 Les posts LinkedIn restent **manuels** : ils ouvrent une fenêtre Chrome, et un
 scraping du fil déclenché sans surveillance est exactement ce qu'il ne faut pas
 automatiser.

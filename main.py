@@ -14,6 +14,7 @@ import argparse
 import logging
 import re
 import sys
+import threading
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -28,8 +29,10 @@ FENETRES = {
 }
 
 RACINE = Path(__file__).parent
+CHEMIN_BASE = RACINE / "store" / "jobs.db"
 sys.path.insert(0, str(RACINE))
 
+from collectors.http import Blocage  # noqa: E402
 from collectors.linkedin_guest import LinkedInGuest  # noqa: E402
 from core.classify import annotate  # noqa: E402
 from core.contacts import extraire_emails  # noqa: E402
@@ -235,10 +238,17 @@ def cmd_collect(args, cfg: dict, store: Store) -> None:
 
     # 1. Collecte des cartes (titre/entreprise/lieu, pas encore la description)
     cartes: dict[str, Job] = {}
+    # Source bloquée : plus aucune requête, mais on enregistre l'acquis.
+    # Les fiches manquantes reviennent par le rattrapage du run suivant.
+    bloque = False
     for i, (kw, lieu, remote) in enumerate(plan, 1):
         etiquette = f"{kw} @ {lieu}{' [remote]' if remote else ''}"
         try:
             lot = client.rechercher(kw, lieu, fenetre_heures=fenetre, remote=remote)
+        except Blocage as e:
+            log.error("[%d/%d] %s", i, len(plan), e)
+            bloque = True
+            break
         except Exception as e:  # une requête qui casse ne doit pas tuer le run
             log.error("[%d/%d] %s — échec : %s", i, len(plan), etiquette, e)
             continue
@@ -264,6 +274,11 @@ def cmd_collect(args, cfg: dict, store: Store) -> None:
     # autant avoir traité les plus prometteuses d'abord.
     for job in nouveaux:
         preparer(job)
+    # Le tri sur l'alternance se fait AVANT d'ouvrir les fiches : elles
+    # coûtent 3 s chacune, et 0,2 % seulement changent le verdict du titre.
+    ecartees = len(nouveaux)
+    nouveaux = [j for j in nouveaux if garder(j, "linkedin", cfg)]
+    ecartees -= len(nouveaux)
     nouveaux.sort(key=lambda j: j.score, reverse=True)
 
     plafond_total = args.max_details or r.get("max_details_par_run", 250)
@@ -282,10 +297,14 @@ def cmd_collect(args, cfg: dict, store: Store) -> None:
     # description, 8 seulement (0,2 %) devaient leur détection à cette
     # description plutôt qu'à leur intitulé, toutes à score faible. Écarter
     # sur le seul intitulé ne perd donc presque rien.
-    retenues = ecartees = 0
+    retenues = 0
     for i, job in enumerate(nouveaux, 1):
-        if i <= plafond:
-            job, html = client.detail(job)
+        if i <= plafond and not bloque:
+            try:
+                job, html = client.detail(job)
+            except Blocage as e:
+                log.error("%s", e)
+                bloque, html = True, None
             if html:
                 sauver_brut(RACINE / "store" / "raw", "linkedin", job.external_id, html)
         preparer(job)
@@ -300,20 +319,24 @@ def cmd_collect(args, cfg: dict, store: Store) -> None:
     # 4. Rattrapage des offres restées sans description. Le budget est
     #    RÉSERVÉ (voir `budgets`) : sans réserve, un run chargé le mangeait
     #    entièrement et le backlog ne se résorbait jamais.
-    if budget_backlog > 0:
+    if budget_backlog > 0 and not bloque:
         backlog = store.sans_description("linkedin", budget_backlog)
         if backlog:
             log.info("rattrapage : %d fiches en attente de description", len(backlog))
             for job in backlog:
-                job, html = client.detail(job)
+                try:
+                    job, html = client.detail(job)
+                except Blocage as e:
+                    log.error("%s", e)
+                    break
                 if html:
                     sauver_brut(RACINE / "store" / "raw", "linkedin", job.external_id, html)
                 store.maj_description(preparer(job))
 
-    # Les offres déjà connues sont re-scorées (le config a pu changer)
-    for job in cartes.values():
-        if job.external_id in connus:
-            store.upsert(preparer(job))
+    # Déjà connues : on note qu'elles sont toujours en ligne, sans les
+    # re-noter. La carte de recherche n'a pas de description, et le score
+    # s'effondrait à chaque passage. Après un changement de config : `rescore`.
+    store.marquer_vues(j for j in cartes.values() if j.external_id in connus)
 
     client.close()
     if ecartees:
@@ -335,9 +358,16 @@ def cmd_hellowork(args, cfg: dict, store: Store) -> None:
 
     client = HelloWork(delai=h.get("delai", 2.5), pages_max=h.get("pages_max", 6))
     cartes: dict[str, Job] = {}
+    # Source bloquée : plus aucune requête, mais on enregistre l'acquis.
+    # Les fiches manquantes reviennent par le rattrapage du run suivant.
+    bloque = False
     for kw in h.get("mots_cles", []):
         try:
             lot = client.rechercher(kw, age_max_jours=age_max)
+        except Blocage as e:
+            log.error("%s", e)
+            bloque = True
+            break
         except Exception as e:
             log.error("« %s » — échec : %s", kw, e)
             continue
@@ -358,8 +388,12 @@ def cmd_hellowork(args, cfg: dict, store: Store) -> None:
 
     retenues = 0
     for i, job in enumerate(nouveaux, 1):
-        if i <= plafond:
-            job, html = client.detail(job)
+        if i <= plafond and not bloque:
+            try:
+                job, html = client.detail(job)
+            except Blocage as e:
+                log.error("%s", e)
+                bloque, html = True, None
             if html:
                 sauver_brut(RACINE / "store" / "raw", "hellowork", job.external_id, html)
         preparer(job)
@@ -369,9 +403,13 @@ def cmd_hellowork(args, cfg: dict, store: Store) -> None:
     # Rattrapage identique à LinkedIn, réserve comprise.
     _, budget_backlog = budgets(plafond_total, len(nouveaux),
                                 h.get("part_backlog", 0.25))
-    if budget_backlog > 0:
+    if budget_backlog > 0 and not bloque:
         for job in store.sans_description("hellowork", budget_backlog):
-            job, html = client.detail(job)
+            try:
+                job, html = client.detail(job)
+            except Blocage as e:
+                log.error("%s", e)
+                break
             if html:
                 sauver_brut(RACINE / "store" / "raw", "hellowork", job.external_id, html)
             store.maj_description(preparer(job))
@@ -1294,8 +1332,44 @@ def cmd_canari(args, cfg: dict, store: Store) -> None:
         sys.exit(1)
 
 
+def collecter_en_parallele(sources: dict, args, cfg: dict,
+                           chemin: Path) -> list[str]:
+    """Lance chaque source dans son fil. Retourne celles qui ont échoué.
+
+    Le temps d'une collecte est de l'ATTENTE — délais entre requêtes, réseau.
+    Ces délais protègent chaque site séparément : les faire courir en même
+    temps ne sollicite aucun site davantage. Une connexion SQLite par fil, le
+    module l'exige ; le mode WAL et `busy_timeout` arbitrent les écritures.
+    """
+    echecs: list[str] = []
+    # Ouvrir la base bascule son journal en WAL, ce que `busy_timeout` ne
+    # couvre pas : deux ouvertures simultanées donnent « database is locked ».
+    ouverture = threading.Lock()
+
+    def executer(nom, fn) -> None:
+        try:
+            with ouverture:
+                store = Store(chemin)
+            try:
+                fn(argparse.Namespace(**vars(args)), cfg, store)
+            finally:
+                store.close()
+        except Exception:
+            log.exception("%s — collecte interrompue", nom)
+            echecs.append(nom)
+
+    fils = [threading.Thread(target=executer, args=(nom, fn), name=nom, daemon=True)
+            for nom, fn in sources.items()]
+    for fil in fils:
+        fil.start()
+    for fil in fils:
+        while fil.is_alive():      # attente bornée : Ctrl+C reste actif
+            fil.join(0.5)
+    return echecs
+
+
 def cmd_tout(args, cfg: dict, store: Store) -> None:
-    """Enchaîne toutes les sources sans session, puis génère le digest.
+    """Collecte toutes les sources sans session en parallèle, puis génère le digest.
 
     Les posts LinkedIn en sont exclus : ils ouvrent une fenêtre Chrome et
     demandent une session, ils se lancent à la main.
@@ -1307,20 +1381,24 @@ def cmd_tout(args, cfg: dict, store: Store) -> None:
 
     args.limite_requetes = 0
     args.max_details = 0
-    cmd_collect(args, cfg, store)
-    cmd_hellowork(args, cfg, store)
-    cmd_indeed(args, cfg, store)
-    cmd_jobteaser(args, cfg, store)
-    cmd_wttj(args, cfg, store)
-    cmd_pass(args, cfg, store)
-    cmd_adopte1dev(args, cfg, store)
-    cmd_devitjobs(args, cfg, store)
-    cmd_welovedevs(args, cfg, store)
-    cmd_glassdoor(args, cfg, store)
+    sources = {
+        "linkedin": cmd_collect, "hellowork": cmd_hellowork,
+        "indeed": cmd_indeed, "jobteaser": cmd_jobteaser, "wttj": cmd_wttj,
+        "pass": cmd_pass, "adopte1dev": cmd_adopte1dev,
+        "devitjobs": cmd_devitjobs, "welovedevs": cmd_welovedevs,
+        "glassdoor": cmd_glassdoor,
+    }
     if os.environ.get("LBA_API_KEY"):
-        cmd_lba(args, cfg, store)
+        sources["lba"] = cmd_lba
     else:
         log.warning("LBA_API_KEY absente — La Bonne Alternance ignorée")
+
+    echecs = collecter_en_parallele(sources, args, cfg, CHEMIN_BASE)
+    if echecs:
+        log.error("source(s) en échec : %s", ", ".join(echecs))
+    # Deux sources peuvent insérer la même offre au même instant : le
+    # rapprochement fait à l'insertion ne suffit plus.
+    store.recalculer_doublons()
 
     # Les posts restent OPTIONNELS et jamais actifs par défaut : ils ouvrent
     # une fenêtre Chrome et consomment le budget de requêtes LinkedIn. Dans
@@ -1991,14 +2069,15 @@ def main() -> None:
     m.set_defaults(fn=cmd_mark)
 
     args = p.parse_args()
+    threading.current_thread().name = "radar"
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
-        format="%(asctime)s  %(message)s",
+        format="%(asctime)s  %(threadName)-10s  %(message)s",
         datefmt="%H:%M:%S",
     )
 
     cfg = charger_config()
-    store = Store(RACINE / "store" / "jobs.db")
+    store = Store(CHEMIN_BASE)
     try:
         args.fn(args, cfg, store)
     finally:

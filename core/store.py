@@ -160,6 +160,13 @@ class Store:
         self.db.commit()
         return jumeau is None  # un doublon inter-sources n'est pas une nouveauté
 
+    def marquer_vues(self, jobs) -> None:
+        """Rafraîchit `last_seen` seul : l'offre est toujours en ligne."""
+        maintenant = datetime.now().isoformat(timespec="seconds")
+        self.db.executemany("UPDATE jobs SET last_seen = ? WHERE uid = ?",
+                            [(maintenant, j.uid) for j in jobs])
+        self.db.commit()
+
     def maj_horodatages(self, jobs) -> int:
         """Complète `posted_ts` sur les offres déjà en base.
 
@@ -302,7 +309,8 @@ class Store:
                 url=r["url"] or "", contract_type=r["contract_type"],
                 description=r["description"] or "",
                 contacts=json.loads(r["contacts"] or "[]"),
-                titre_est_intitule=not r["source"].endswith("_post"))
+                titre_est_intitule=not r["source"].endswith(
+                    ("_post", "_entreprise")))
             for r in self.db.execute("SELECT * FROM jobs")
         ]
 
@@ -311,18 +319,21 @@ class Store:
 
         Indispensable après tout changement de `Job.dedup_key` : les clés déjà
         stockées l'ont été avec l'ancienne formule, et `duplicate_of` a été
-        figé à l'insertion. Dans chaque groupe on conserve la ligne vue en
-        premier ; les autres pointent vers elle.
+        figé à l'insertion. Dans chaque groupe on conserve la ligne SUIVIE
+        (postulée, écartée…), sinon la première vue ; les autres pointent vers
+        elle. Sans cette priorité, une offre postulée via LinkedIn revenait
+        « nouvelle » via Indeed. Une ligne suivie n'est jamais masquée.
         """
         for job in self.tous():
             self.db.execute("UPDATE jobs SET dedup_key = ? WHERE uid = ?",
                             (job.dedup_key, job.uid))
 
         canonique = ("SELECT j2.uid FROM jobs j2 WHERE j2.dedup_key = jobs.dedup_key "
-                     "ORDER BY j2.first_seen, j2.uid LIMIT 1")
+                     "ORDER BY j2.status = 'new', j2.first_seen, j2.uid LIMIT 1")
         self.db.execute("UPDATE jobs SET duplicate_of = NULL")
         cur = self.db.execute(
-            f"UPDATE jobs SET duplicate_of = ({canonique}) WHERE uid <> ({canonique})"
+            f"UPDATE jobs SET duplicate_of = ({canonique}) "
+            f"WHERE status = 'new' AND uid <> ({canonique})"
         )
         self.db.commit()
         return cur.rowcount

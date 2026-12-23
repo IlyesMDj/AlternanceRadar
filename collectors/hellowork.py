@@ -119,7 +119,10 @@ def _parse_cartes(html: str, age_max_jours: int) -> list[Job]:
         brut = lien.get("title") or ""
         if not titre:
             titre = brut.split(" - ")[0].strip()
-        if not entreprise and " - " in brut:
+        # Annonce anonyme : il se termine par « - », sans employeur derrière.
+        # Le morceau précédent est un bout du titre, pas une entreprise.
+        if (not entreprise and " - " in brut
+                and not brut.rstrip().endswith("-")):
             entreprise = brut.rsplit(" - ", 1)[-1].strip()
         if not titre:
             continue

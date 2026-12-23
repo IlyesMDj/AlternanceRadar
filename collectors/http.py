@@ -40,7 +40,7 @@ log = logging.getLogger("radar.http")
 # Empreinte TLS rejouée par curl_cffi. Une seule valeur pour tout le projet :
 # la voir dériver de collecteur en collecteur ne servait personne, et huit
 # copies à mettre à jour le jour où ce profil vieillit, si.
-EMPREINTE = "chrome124"
+EMPREINTE = "chrome150"
 
 _ACCEPT_LANGUE = {"Accept-Language": "fr-FR,fr;q=0.9"}
 

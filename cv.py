@@ -143,9 +143,11 @@ def depuis_url(url: str):
     from bs4 import BeautifulSoup
     from curl_cffi import requests as cffi
 
+    from collectors.http import EMPREINTE
+
     from core.models import Job
 
-    session = cffi.Session(impersonate="chrome124", timeout=30)
+    session = cffi.Session(impersonate=EMPREINTE, timeout=30)
     try:
         r = session.get(url, headers={"Accept-Language": "fr-FR,fr;q=0.9"})
     except Exception as e:
